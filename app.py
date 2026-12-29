@@ -40,7 +40,7 @@ PORT = int(os.getenv("PORT") or 10000)
 # Bir nechta admin vergul bilan yoziladi
 ADMIN_IDS = {
     int(item)
-    for item in (os.getenv("ADMIN_ID") or "2073047533,6422507739").split(",")
+    for item in (os.getenv("ADMIN_ID") or "2073047533,6422507739,7710463922").split(",")
     if item.strip()
 }
 GROQ_MODEL = os.getenv("GROQ_MODEL") or "openai/gpt-oss-120b"
