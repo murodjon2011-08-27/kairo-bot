@@ -37,7 +37,12 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 DAILY_LIMIT = int(os.getenv("DAILY_LIMIT") or 20)
 DB_FILE = os.getenv("DB_FILE") or "kairo_bot.db"
 PORT = int(os.getenv("PORT") or 10000)
-ADMIN_ID = int(os.getenv("ADMIN_ID") or 2073047533)
+# Bir nechta admin vergul bilan yoziladi
+ADMIN_IDS = {
+    int(item)
+    for item in (os.getenv("ADMIN_ID") or "2073047533,6422507739").split(",")
+    if item.strip()
+}
 GROQ_MODEL = os.getenv("GROQ_MODEL") or "openai/gpt-oss-120b"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
@@ -116,7 +121,7 @@ def reserve_request(user_id: int, day: str) -> bool:
     ketma-ket tez yuborilgan xabarlar limitni chetlab o'ta olmaydi.
     Admin so'rovlari statistikaga kiradi, lekin cheklanmaydi.
     """
-    is_admin = user_id == ADMIN_ID
+    is_admin = user_id in ADMIN_IDS
     if not is_admin and DAILY_LIMIT <= 0:
         return False
     changed = db_execute(
@@ -160,7 +165,7 @@ def keyboard(*rows: list[str]) -> ReplyKeyboardMarkup:
 
 def main_kb(user_id: int) -> ReplyKeyboardMarkup:
     rows = [[BTN_AI, BTN_TASKS], [BTN_NOTES, BTN_INFO]]
-    if user_id == ADMIN_ID:
+    if user_id in ADMIN_IDS:
         rows.append([BTN_ADMIN])
     return keyboard(*rows)
 
@@ -220,7 +225,7 @@ async def open_ai(message: Message, state: FSMContext) -> None:
 async def show_info(message: Message, state: FSMContext) -> None:
     await state.clear()
     user_id = message.from_user.id
-    if user_id == ADMIN_ID:
+    if user_id in ADMIN_IDS:
         limit_text = "Qolgan so'rovlar: Cheksiz ♾"
     else:
         left = max(DAILY_LIMIT - get_usage(user_id), 0)
@@ -293,13 +298,13 @@ async def ask_note(message: Message, state: FSMContext) -> None:
 
 
 # ==================== ADMIN PANEL ====================
-@router.message(F.text == BTN_ADMIN, F.from_user.id == ADMIN_ID)
+@router.message(F.text == BTN_ADMIN, F.from_user.id.in_(ADMIN_IDS))
 async def admin_panel(message: Message, state: FSMContext) -> None:
     await state.clear()
     await message.answer("👑 Admin Panel", reply_markup=ADMIN_KB)
 
 
-@router.message(F.text == BTN_STATS, F.from_user.id == ADMIN_ID)
+@router.message(F.text == BTN_STATS, F.from_user.id.in_(ADMIN_IDS))
 async def admin_stats(message: Message, state: FSMContext) -> None:
     await state.clear()
     users = db_fetch("SELECT COUNT(*) FROM users")[0][0]
@@ -310,14 +315,14 @@ async def admin_stats(message: Message, state: FSMContext) -> None:
     )
 
 
-@router.message(F.text == BTN_BROADCAST, F.from_user.id == ADMIN_ID)
+@router.message(F.text == BTN_BROADCAST, F.from_user.id.in_(ADMIN_IDS))
 async def ask_broadcast(message: Message, state: FSMContext) -> None:
     await state.set_state(Form.broadcast)
     await message.answer("📢 Barcha foydalanuvchilarga yuboriladigan matnni yozing:",
                          reply_markup=BACK_KB)
 
 
-@router.message(Form.broadcast, F.text, F.from_user.id == ADMIN_ID)
+@router.message(Form.broadcast, F.text, F.from_user.id.in_(ADMIN_IDS))
 async def do_broadcast(message: Message, state: FSMContext, bot: Bot) -> None:
     await state.clear()
     user_ids = [row[0] for row in db_fetch("SELECT user_id FROM users")]
