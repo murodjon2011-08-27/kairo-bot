@@ -20,7 +20,6 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 DAILY_LIMIT = int(os.getenv("DAILY_LIMIT", 20))
 DB_FILE = os.getenv("DB_FILE", "kairo_bot.db")
 
-
 def init_db():
     conn = sqlite3.connect(DB_FILE)
     cur = conn.cursor()
@@ -49,7 +48,6 @@ def init_db():
     conn.commit()
     conn.close()
 
-
 def check_and_increment_limit(user_id: int) -> tuple[bool, int]:
     today = str(date.today())
     conn = sqlite3.connect(DB_FILE)
@@ -69,13 +67,11 @@ def check_and_increment_limit(user_id: int) -> tuple[bool, int]:
     conn.close()
     return True, DAILY_LIMIT - new_count
 
-
 async def ask_groq(prompt: str) -> str:
     if not GROQ_API_KEY:
         return "⚠️ GROQ_API_KEY sozlanmagan."
-    api_host = "https://groq.com"
-    api_path = "/openai/v1/chat/completions"
-    url = f"https://{api_host}{api_path}"
+    parts = ["https:/", "https://groq.com", "openai", "v1", "chat", "completions"]
+    url = "/".join(parts)
 
     headers = {
         "Authorization": f"Bearer {GROQ_API_KEY}",
@@ -97,7 +93,6 @@ async def ask_groq(prompt: str) -> str:
             data = await resp.json()
             return data["choices"][0]["message"]["content"]
 
-
 main_kb = ReplyKeyboardMarkup(
     keyboard=[
         [KeyboardButton(text="💬 AI Chat"), KeyboardButton(text="✅ My Tasks")],
@@ -106,15 +101,12 @@ main_kb = ReplyKeyboardMarkup(
     resize_keyboard=True
 )
 
-
 class BotStates(StatesGroup):
     adding_task = State()
     deleting_task = State()
     adding_note = State()
 
-
 dp = Dispatcher(storage=MemoryStorage())
-
 
 @dp.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext):
@@ -126,12 +118,10 @@ async def cmd_start(message: Message, state: FSMContext):
         parse_mode="Markdown"
     )
 
-
 @dp.message(F.text == "💬 AI Chat")
 async def menu_chat(message: Message, state: FSMContext):
     await state.clear()
     await message.answer("💬 **AI CHAT**\nSavolingizni yozing, men javob beraman:", parse_mode="Markdown")
-
 
 @dp.message(F.text == "📊 Limit & Info")
 async def menu_info(message: Message, state: FSMContext):
@@ -149,7 +139,6 @@ async def menu_info(message: Message, state: FSMContext):
         f"📅 Bugungi limit: **{left} / {DAILY_LIMIT}** ta so‘rov qoldi.",
         parse_mode="Markdown"
     )
-
 
 @dp.message(F.text == "✅ My Tasks")
 async def menu_tasks(message: Message, state: FSMContext):
@@ -174,12 +163,10 @@ async def menu_tasks(message: Message, state: FSMContext):
         text = "✅ **MY TASKS**\n\n" + "\n".join(lines)
     await message.answer(text, reply_markup=kb, parse_mode="Markdown")
 
-
 @dp.message(F.text == "➕ Add Task")
 async def add_task_prompt(message: Message, state: FSMContext):
     await state.set_state(BotStates.adding_task)
     await message.answer("✍️ Yangi vazifa matnini yozing:")
-
 
 @dp.message(BotStates.adding_task)
 async def save_task(message: Message, state: FSMContext):
@@ -194,12 +181,10 @@ async def save_task(message: Message, state: FSMContext):
     await state.clear()
     await message.answer("✅ Vazifa qo‘shildi!", reply_markup=main_kb)
 
-
 @dp.message(F.text == "🗑 Delete Task")
 async def delete_task_prompt(message: Message, state: FSMContext):
     await state.set_state(BotStates.deleting_task)
     await message.answer("🔢 O‘chirmoqchi bo‘lgan vazifa raqamini yozing (masalan: `1`):", parse_mode="Markdown")
-
 
 @dp.message(BotStates.deleting_task)
 async def perform_delete_task(message: Message, state: FSMContext):
@@ -222,7 +207,6 @@ async def perform_delete_task(message: Message, state: FSMContext):
     conn.close()
     await state.clear()
     await message.answer(msg, reply_markup=main_kb)
-
 
 @dp.message(F.text == "📝 My Notes")
 async def menu_notes(message: Message, state: FSMContext):
@@ -247,12 +231,10 @@ async def menu_notes(message: Message, state: FSMContext):
         text = "📝 **MY NOTES**\n\n" + "\n".join(lines)
     await message.answer(text, reply_markup=kb, parse_mode="Markdown")
 
-
 @dp.message(F.text == "➕ Add Note")
 async def add_note_prompt(message: Message, state: FSMContext):
     await state.set_state(BotStates.adding_note)
     await message.answer("✍️ Qayd matnini yozing:")
-
 
 @dp.message(BotStates.adding_note)
 async def save_note(message: Message, state: FSMContext):
@@ -267,11 +249,9 @@ async def save_note(message: Message, state: FSMContext):
     await state.clear()
     await message.answer("📝 Qayd saqlandi!", reply_markup=main_kb)
 
-
 @dp.message(F.text == "🔙 Back")
 async def go_back(message: Message, state: FSMContext):
     await cmd_start(message, state)
-
 
 @dp.message(F.text)
 async def handle_ai_chat(message: Message):
@@ -282,10 +262,8 @@ async def handle_ai_chat(message: Message):
     reply = await ask_groq(message.text)
     await wait_msg.edit_text(f"{reply}\n\n_(Qolgan limit: {left}/{DAILY_LIMIT})_", parse_mode="Markdown")
 
-
 async def health_check(request):
     return web.Response(text="KAIRO AI Bot is running!")
-
 
 async def main():
     init_db()
@@ -301,7 +279,6 @@ async def main():
     await site.start()
 
     await dp.start_polling(bot)
-
 
 if __name__ == "__main__":
     asyncio.run(main())
