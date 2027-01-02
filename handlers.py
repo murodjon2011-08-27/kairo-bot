@@ -11,7 +11,7 @@ from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command, CommandObject, CommandStart
-from aiogram.types import BufferedInputFile, Message
+from aiogram.types import BufferedInputFile, Message, ReplyKeyboardRemove
 from aiogram.utils.chat_action import ChatActionSender
 
 from config import Settings
@@ -168,6 +168,7 @@ def create_router(settings: Settings, gemini: GeminiService) -> Router:
 
     @router.message(CommandStart())
     @router.message(Command("help"))
+    @router.message(F.text.endswith("Orqaga"))
     async def start(message: Message) -> None:
         await message.answer(
             "Salom! Savol yozing yoki rasm yuboring.\n\n"
@@ -175,6 +176,7 @@ def create_router(settings: Settings, gemini: GeminiService) -> Router:
             "/reset - suhbat tarixini tozalash\n"
             "/id - Telegram ID'ingiz",
             parse_mode=None,
+            reply_markup=ReplyKeyboardRemove(),
         )
 
     @router.message(Command("id"))
