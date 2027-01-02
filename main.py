@@ -1,12 +1,16 @@
 """Botni ishga tushirish nuqtasi."""
 
 import asyncio
+import hashlib
 import logging
+import os
 import sys
 
 from aiogram import Bot, Dispatcher
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import BotCommand, ErrorEvent
+from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
+from aiohttp import web
 from pydantic import ValidationError
 
 from config import Settings, get_settings
@@ -33,6 +37,41 @@ def create_dispatcher(settings: Settings, gemini: GeminiService) -> Dispatcher:
         return True
 
     return dispatcher
+
+
+WEBHOOK_PATH = "/webhook"
+
+
+def create_web_app(dispatcher: Dispatcher, bot: Bot, secret: str) -> web.Application:
+    app = web.Application()
+
+    async def health(_: web.Request) -> web.Response:
+        return web.Response(text="ok")
+
+    app.router.add_get("/", health)
+    # secret_token: Telegram'dan kelmagan so'rovlar rad etiladi
+    SimpleRequestHandler(dispatcher, bot, secret_token=secret).register(app, path=WEBHOOK_PATH)
+    setup_application(app, dispatcher, bot=bot)
+    return app
+
+
+async def run_webhook(dispatcher: Dispatcher, bot: Bot, base_url: str) -> None:
+    secret = hashlib.sha256(bot.token.encode()).hexdigest()
+    runner = web.AppRunner(create_web_app(dispatcher, bot, secret))
+    await runner.setup()
+    try:
+        port = int(os.environ.get("PORT", "10000"))
+        await web.TCPSite(runner, "0.0.0.0", port).start()
+        # To'xtaganda webhook o'chirilmaydi: uxlagan servisni Telegram so'rovi uyg'otadi
+        await bot.set_webhook(
+            base_url.rstrip("/") + WEBHOOK_PATH,
+            secret_token=secret,
+            allowed_updates=dispatcher.resolve_used_update_types(),
+        )
+        logger.info("Webhook rejimida ishlayapti, port=%d", port)
+        await asyncio.Event().wait()
+    finally:
+        await runner.cleanup()
 
 
 async def main() -> None:
@@ -64,12 +103,17 @@ async def main() -> None:
                 BotCommand(command="id", description="Mening ID'im"),
             ]
         )
-        await bot.delete_webhook()
-        await dispatcher.start_polling(
-            bot,
-            allowed_updates=dispatcher.resolve_used_update_types(),
-            tasks_concurrency_limit=100,
-        )
+        # Render web service bu o'zgaruvchini o'zi beradi
+        base_url = os.environ.get("RENDER_EXTERNAL_URL")
+        if base_url:
+            await run_webhook(dispatcher, bot, base_url)
+        else:
+            await bot.delete_webhook()
+            await dispatcher.start_polling(
+                bot,
+                allowed_updates=dispatcher.resolve_used_update_types(),
+                tasks_concurrency_limit=100,
+            )
     finally:
         await gemini.close()
         await bot.session.close()
