@@ -7,21 +7,40 @@ import os
 import sys
 
 from aiogram import Bot, Dispatcher
+from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramAPIError
-from aiogram.types import BotCommand, ErrorEvent
+from aiogram.types import BotCommand, ErrorEvent, Message
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
 from pydantic import ValidationError
 
+from admin import create_admin_router
 from config import Settings, get_settings
 from gemini_service import GeminiService, InMemoryHistoryStore
 from handlers import create_router
+from users import UserStore
 
 logger = logging.getLogger(__name__)
 
 
-def create_dispatcher(settings: Settings, gemini: GeminiService) -> Dispatcher:
+def create_dispatcher(
+    settings: Settings, gemini: GeminiService, store: UserStore
+) -> Dispatcher:
     dispatcher = Dispatcher()
+
+    @dispatcher.message.outer_middleware()
+    async def remember_user(handler, message: Message, data: dict):
+        user = message.from_user
+        if user and message.chat.type == ChatType.PRIVATE:
+            try:
+                await store.add(user.id, user.full_name, user.username)
+            except Exception:
+                # Baza ishlamasa ham bot javob berishda davom etadi
+                logger.exception("Foydalanuvchini saqlab bo'lmadi")
+        return await handler(message, data)
+
+    # Admin router oldin turadi, aks holda e'lon matni Gemini'ga ketadi
+    dispatcher.include_router(create_admin_router(settings, store))
     dispatcher.include_router(create_router(settings, gemini))
 
     @dispatcher.errors()
@@ -91,8 +110,11 @@ async def main() -> None:
 
     history = InMemoryHistoryStore(settings.history_max_turns, settings.history_max_users)
     gemini = GeminiService(settings, history)
+    dsn = settings.database_url.get_secret_value() if settings.database_url else None
+    store = UserStore(dsn, settings.users_db_path)
+    await store.open()
     bot = Bot(settings.bot_token.get_secret_value())
-    dispatcher = create_dispatcher(settings, gemini)
+    dispatcher = create_dispatcher(settings, gemini, store)
 
     try:
         await bot.set_my_commands(
@@ -116,6 +138,7 @@ async def main() -> None:
             )
     finally:
         await gemini.close()
+        await store.close()
         await bot.session.close()
 
 

@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -27,7 +27,9 @@ class Settings(BaseSettings):
     gemini_store_logs: bool = False
 
     # Ruxsatlar. ID'lar vergul bilan yoziladi: 123,456
-    admin_ids: Annotated[set[int], NoDecode] = Field(default_factory=set)
+    admin_ids: Annotated[set[int], NoDecode] = Field(
+        default_factory=set, validation_alias=AliasChoices("admin_ids", "admin_id")
+    )
     # Bo'sh bo'lsa bot hammaga ochiq
     allowed_user_ids: Annotated[set[int], NoDecode] = Field(default_factory=set)
 
@@ -44,6 +46,10 @@ class Settings(BaseSettings):
     max_retries: int = Field(3, ge=0, le=8)
     retry_base_delay: float = Field(2.0, ge=0)
     retry_max_delay: float = Field(30.0, ge=0)
+
+    # Foydalanuvchilar bazasi. Render'da fayl o'chib ketadi, shuning uchun PostgreSQL tavsiya etiladi
+    database_url: SecretStr | None = None
+    users_db_path: str = "users.db"
 
     log_level: str = "INFO"
 

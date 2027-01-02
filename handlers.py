@@ -11,9 +11,15 @@ from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command, CommandObject, CommandStart
-from aiogram.types import BufferedInputFile, Message, ReplyKeyboardRemove
+from aiogram.types import (
+    BufferedInputFile,
+    KeyboardButton,
+    Message,
+    ReplyKeyboardMarkup,
+)
 from aiogram.utils.chat_action import ChatActionSender
 
+from admin import BTN_ADMIN
 from config import Settings
 from gemini_service import Emotion, GeminiService, GeminiServiceError
 
@@ -32,6 +38,28 @@ MAX_IMAGE_BYTES = 10 * 1024 * 1024
 SUPPORTED_IMAGE_MIMES = {"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"}
 TELEGRAM_LIMIT = 4096
 
+# Panel tugmalari
+BTN_CHAT = "💬 AI Chat"
+BTN_INFO = "📊 Limit & Info"
+BTN_RESET = "🧹 Tarixni tozalash"
+BTN_HELP = "ℹ️ Yordam"
+BTN_BACK = "⬅️ Orqaga"
+
+
+def main_menu(is_admin: bool) -> ReplyKeyboardMarkup:
+    rows = [
+        [KeyboardButton(text=BTN_CHAT), KeyboardButton(text=BTN_INFO)],
+        [KeyboardButton(text=BTN_RESET), KeyboardButton(text=BTN_HELP)],
+    ]
+    if is_admin:
+        rows.append([KeyboardButton(text=BTN_ADMIN)])
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+
+
+BACK_MENU = ReplyKeyboardMarkup(
+    keyboard=[[KeyboardButton(text=BTN_BACK)]], resize_keyboard=True
+)
+
 
 class UsageLimiter:
     """Foydalanuvchining kunlik limiti (xotirada, har kuni nolga tushadi)."""
@@ -39,6 +67,10 @@ class UsageLimiter:
     def __init__(self) -> None:
         self._day = date.today()
         self._used: Counter[tuple[str, int]] = Counter()
+
+    def left(self, kind: str, user_id: int, limit: int) -> int:
+        used = self._used[kind, user_id] if date.today() == self._day else 0
+        return max(limit - used, 0)
 
     def take(self, kind: str, user_id: int, limit: int) -> bool:
         if date.today() != self._day:
@@ -167,16 +199,51 @@ def create_router(settings: Settings, gemini: GeminiService) -> Router:
             busy.discard(user_id)
 
     @router.message(CommandStart())
-    @router.message(Command("help"))
-    @router.message(F.text.endswith("Orqaga"))
     async def start(message: Message) -> None:
         await message.answer(
-            "Salom! Savol yozing yoki rasm yuboring.\n\n"
+            "🤖 WELCOME TO KAIRO AI\n\n"
+            f"Assalomu alaykum, {message.from_user.first_name}!\n"
+            "Quyidagi paneldan kerakli bo'limni tanlang.",
+            parse_mode=None,
+            reply_markup=main_menu(message.from_user.id in settings.admin_ids),
+        )
+
+    @router.message(F.text == BTN_CHAT)
+    async def chat_button(message: Message) -> None:
+        await message.answer(
+            "💬 Savolingizni yozing. Chiqish uchun «Orqaga» tugmasini bosing.",
+            reply_markup=BACK_MENU,
+        )
+
+    @router.message(F.text == BTN_BACK)
+    async def back_button(message: Message) -> None:
+        await message.answer("🏠 Bosh menyu", reply_markup=main_menu(message.from_user.id in settings.admin_ids))
+
+    @router.message(F.text == BTN_INFO)
+    async def info_button(message: Message) -> None:
+        user_id = message.from_user.id
+        images = limiter.left("image", user_id, settings.daily_image_limit)
+        pro_left = limiter.left("pro", user_id, settings.daily_pro_limit)
+        await message.answer(
+            "📊 Limit & Info\n\n"
+            f"🆔 ID: {user_id}\n"
+            f"🖼 Bugun qolgan rasmlar: {images}\n"
+            f"🧠 Bugun qolgan /pro: {pro_left}\n"
+            f"🤖 Model: {settings.gemini_model}",
+            parse_mode=None,
+            reply_markup=main_menu(message.from_user.id in settings.admin_ids),
+        )
+
+    @router.message(Command("help"))
+    @router.message(F.text == BTN_HELP)
+    async def help_button(message: Message) -> None:
+        await message.answer(
+            "Savol yozing yoki rasm yuboring.\n\n"
             "/pro savol - murakkab tahlil\n"
             "/reset - suhbat tarixini tozalash\n"
             "/id - Telegram ID'ingiz",
             parse_mode=None,
-            reply_markup=ReplyKeyboardRemove(),
+            reply_markup=main_menu(message.from_user.id in settings.admin_ids),
         )
 
     @router.message(Command("id"))
@@ -184,6 +251,7 @@ def create_router(settings: Settings, gemini: GeminiService) -> Router:
         await message.answer(f"Sizning ID: {message.from_user.id}")
 
     @router.message(Command("reset"))
+    @router.message(F.text == BTN_RESET)
     async def reset(message: Message) -> None:
         if message.from_user.id in busy:
             await message.answer("Javob tayyor bo'lgach /reset ni qayta yuboring.")
